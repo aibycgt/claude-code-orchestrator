@@ -2,6 +2,36 @@
 
 A zero-dependency collection of **Claude Code skills** and a cross-platform Node.js watchdog runner (`cli-runner`) that let Claude Code delegate coding, review, and second-opinion tasks to external terminal AI agent CLIs headlessly.
 
+## How It Works
+
+Each supported CLI has a lightweight `SKILL.md` that teaches Claude Code when to delegate to it, paired with a shared Node.js runner (`skills/cli-runner/scripts/agent-run.mjs`) and per-CLI adapters (`skills/cli-runner/scripts/adapters/*.mjs`). The runner resolves the CLI binary (unwrapping Windows npm `.cmd` shims when possible), enforces wall-clock and silence watchdogs, captures artifacts in `.agent-runs/` (auto-excluded via `.git/info/exclude`), runs optional `--verify` checks, and prints a compact `changed=`, `leaks=`, and response-tail summary for Claude Code to review.
+
+## Compatibility
+
+| CLI | Skill | Tested Status |
+| --- | --- | --- |
+| `agy` | `agy-cli` | Verified end-to-end |
+| `gemini` | `gemini-cli` | Runner verified; auth depends on account (`GEMINI_API_KEY` recommended) |
+| `codex` | `codex-cli` | Adapter unit-tested; not run against a real install |
+| `qwen` | `qwen-cli` | Adapter unit-tested; not run against a real install |
+| `opencode` | `opencode-cli` | Adapter unit-tested; not run against a real install |
+| `aider` | `aider-cli` | Adapter unit-tested; not run against a real install |
+| `cursor` | `cursor-cli` | Adapter unit-tested; not run against a real install |
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Getting Started](docs/getting-started.md)
+- [How It Works](docs/how-it-works.md)
+- [Runner Reference](docs/runner-reference.md)
+- [CLI Matrix](docs/cli-matrix.md)
+- [Workflows](docs/workflows.md)
+- [Security](docs/security.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Adding a CLI](docs/adding-a-cli.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+
 ## Why
 
 - **One uniform interface** across 7 agent CLIs (`plan`, `edit`, `full`, `--continue`, `--verify`, `--check`, `--dry-run`).
@@ -44,7 +74,7 @@ node install.mjs --dry-run
 node install.mjs --list
 ```
 
-Existing skill folders are printed before being replaced.
+Existing skill folders are printed before being replaced. If you already use another skill for the same CLI, install selectively with `--only`.
 
 ## Usage Examples
 
