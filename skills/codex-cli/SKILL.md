@@ -19,6 +19,14 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli codex --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to run `npm i -g @openai/codex` and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Run `codex login` in your own terminal (opens browser, sign in with ChatGPT).
+  2. Or set `OPENAI_API_KEY` (bash: `export OPENAI_API_KEY=...`; PowerShell: `$env:OPENAI_API_KEY="..."`), then run `codex login --with-api-key` (reads key from stdin).
+  3. Re-run `--check` once signed in (`codex login status` exits `0`).
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash
@@ -85,4 +93,6 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 - Prompt is piped on stdin (`-`), avoiding Windows argv length limits.
 - `--skip-git-repo-check` is always passed so non-git directories work.
 - `--output-last-message <out>/last.md` captures Codex's final message separately from stdout logs.
+- Runs use `~/.codex/config.toml` (any configured custom provider/model applies); override with `--model <id>` or `--extra "-c model_provider=openai"`.
+- `503 Service Unavailable` or `Reconnecting... 5/5` reflects upstream provider/model availability, not the runner.
 - **Safety:** Never pass secrets, API keys, or `.env` contents in prompts. Only use `--mode full` after explicit user approval.

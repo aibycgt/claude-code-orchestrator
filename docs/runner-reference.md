@@ -37,7 +37,7 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli <name> (--prompt "<
 
 | Exit Code | Meaning |
 | --- | --- |
-| `0` | `--help`, `--dry-run`, `--check` (`status=OK`), or run with `outcome=DONE` and (`--verify` not run or `verify=PASS`) |
+| `0` | `--help`, `--dry-run`, `--check` (installed, regardless of `auth` state), or run with `outcome=DONE` and (`--verify` not run or `verify=PASS`) |
 | `1` | `--check` failed (`NOT_INSTALLED`/`ERROR`), `outcome !== 'DONE'`, or `verify=FAIL` |
 | `2` | Invalid arguments, unknown `--cli`, unreadable/empty prompt, unterminated `--extra` quote, or argv prompt > 28,000 chars |
 
@@ -45,12 +45,13 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli <name> (--prompt "<
 
 | Outcome | Trigger | Process `exitCode` in `status.json` |
 | --- | --- | --- |
-| `DONE` | Child exited with code `0` | `0` |
-| `FAILED` | Child exited non-zero (or parent received `SIGINT`/`SIGTERM`) | Child exit code (or `1` if null) |
+| `DONE` | Child exited with code `0` (and did not match `adapter.errorPatterns`) | `0` |
+| `FAILED` | Child exited non-zero, matched `adapter.errorPatterns`, or parent received `SIGINT`/`SIGTERM` | Child exit code (`0` if `errorPatterns` matched, or `1` if null) |
 | `STALLED` | No stdout/stderr bytes for `--stall-sec`; process tree killed | Child exit code (or `1` if null) |
 | `TIMEOUT` | Runtime exceeded `--max-sec`; process tree killed | Child exit code (or `1` if null) |
 | `SPAWN_ERROR` | `spawn()` threw/errored or `.cmd` argument contained newlines | `1` |
 | `NOT_INSTALLED` | No candidate in `--bin` / `adapter.bins` found on `PATH` | `1` |
+| `AUTH_REQUIRED` | Optional `adapter.preflight()` returned `AUTH_REQUIRED` before spawn | `1` |
 
 ## Stdout Line Format
 
@@ -66,15 +67,41 @@ error=<spawnErrorMsg>
 --- response (tail, max 4000 chars) ---
 <tail of last.md if present and non-empty, else response.md>
 warn=empty_response
+warn=agent_error (exit 0 but error in output)
+warn=auth_required
+auth_step=<step>
+hint=Login is interactive: the user must do it in their own terminal. Never ask the user to paste API keys into the chat.
 --- stderr (tail, max 1500 chars) ---
 <tail of stderr.log>
+```
+
+On `NOT_INSTALLED` (normal run):
+
+```text
+AGENT_RUN cli=<name> outcome=NOT_INSTALLED exit=1 secs=0 out=<rel-or-abs-path|->
+error=CLI binary not found on PATH (<bins>)
+install=<command>
+hint=Install it yourself in your terminal, then re-run. Claude must not install it without the user's OK.
+```
+
+On `AUTH_REQUIRED` (preflight blocked before spawn):
+
+```text
+AGENT_RUN cli=<name> outcome=AUTH_REQUIRED exit=1 secs=0 out=<rel-or-abs-path>
+reason=<preflightReason>
+warn=auth_required
+auth_step=<step>
+hint=Login is interactive: the user must do it in their own terminal. Never ask the user to paste API keys into the chat.
 ```
 
 Conditional lines:
 - `changed=...` and `leaks=...` are printed only when `--cwd` is inside a git work tree.
 - `verify=...` is printed only when `--verify` was executed (`outcome === 'DONE'` and `mode !== 'plan'`).
-- `error=...` is printed only when `spawnErrorMsg` is set.
+- `error=...` is printed only when `spawnErrorMsg` is set (or `NOT_INSTALLED`).
+- `install=...` and `hint=...` are printed on `NOT_INSTALLED` (one `install=` line per adapter install command).
 - `warn=empty_response` is printed when `outcome === 'DONE'` and both `last.md` and `response.md` tails are empty.
+- `warn=agent_error (exit 0 but error in output)` is printed when the child exited `0` but `adapter.errorPatterns` matched stdout/stderr tail (flipping `outcome` to `FAILED`).
+- `warn=auth_required`, `auth_step=...` (one per auth step), and `hint=...` are printed on `AUTH_REQUIRED`, or when `outcome !== 'DONE'` or response tail is empty and `detectAuthError()` matches `stderr` tail + response tail.
 - `--- stderr (tail, max 1500 chars) ---` is printed when the response tail is empty or `outcome !== 'DONE'`, and `stderr.log` is non-empty.
 
 ### `--dry-run` Output
@@ -92,7 +119,13 @@ cmd=<bin> <sanitizedArgs>
 
 ```text
 CHECK cli=<name> status=OK bin=<path> version=<firstStdoutOrStderrLine>
+auth=<OK|MISSING|UNKNOWN> (<reason>)   # MISSING if preflight() returned AUTH_REQUIRED or statusArgs failed
+auth_step=<step>    # printed when auth is MISSING or UNKNOWN
+
 CHECK cli=<name> status=NOT_INSTALLED bins=<commaSeparatedBins>
+install=<command>   # one line per adapter install command
+hint=Install it yourself in your terminal, then re-run. Claude must not install it without the user's OK.
+
 CHECK cli=<name> status=ERROR bin=<path> [exit=<code>] [error=<msg>|msg=<firstLine>]
 ```
 
@@ -118,7 +151,17 @@ Note: If `NOT_INSTALLED` occurs **with** `--out-dir` explicitly set, only `statu
 | `cmd` | `string[]` | Executable + sanitized args (inline prompt replaced with `<prompt:Nchars>`) |
 | `mode` | `string` | `"plan"`, `"edit"`, or `"full"` |
 | `model` | `string \| null` | `--model` value or `null` |
-| `outcome` | `string` | One of `DONE`, `FAILED`, `STALLED`, `TIMEOUT`, `SPAWN_ERROR`, `NOT_INSTALLED` |
-| `exitCode` | `number` | Numeric exit code (`0` on `DONE`, `1` on `NOT_INSTALLED`/`SPAWN_ERROR`, etc.) |
+| `outcome` | `string` | One of `DONE`, `FAILED`, `STALLED`, `TIMEOUT`, `SPAWN_ERROR`, `NOT_INSTALLED`, `AUTH_REQUIRED` |
+| `exitCode` | `number` | Numeric exit code (`0` on `DONE`, `1` on `NOT_INSTALLED`/`AUTH_REQUIRED`/`SPAWN_ERROR`, etc.) |
 | `secs` | `number` | Elapsed wall-clock seconds rounded to 0.1s |
 | `verify` | `"PASS" \| "FAIL" \| null` | Verification result, or `null` if `--verify` was not run |
+| `authRequired` | `boolean` (optional) | Present and `true` on `AUTH_REQUIRED`, or when `detectAuthError()` matched after a failed or empty run |
+
+## Adapter Contract Fields
+
+Each `skills/cli-runner/scripts/adapters/<cli>.mjs` exports a default object with:
+- Required: `name`, `bins`, `buildArgs(opts)`, `notes`
+- Optional metadata: `install` (`string[]`), `auth` (`{ steps, envVars, statusArgs? }`)
+- Optional `resolveLauncher(resolvedBin)`: returns `null` or `{ path, kind, prefixArgs?, env? }`; applied in `spawnBin` before `unwrapNpmShim` for both runs and `--check`/`status` (`prefixArgs` are prepended to `args`, and `env` is merged)
+- Optional `preflight({ cwd, env, model, extraArgs, homeDir })`: returns `null` or `{ outcome: 'AUTH_REQUIRED', reason }` (called after bin resolution, before spawn; skipped on `--dry-run`; reported as `auth=MISSING (<reason>)` by `--check`)
+- Optional `errorPatterns` (`RegExp[]`): checked against stdout/stderr tails when child exits `0`; any match turns `DONE` into `FAILED` and prints `warn=agent_error (exit 0 but error in output)`

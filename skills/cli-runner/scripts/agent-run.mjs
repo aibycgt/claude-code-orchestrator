@@ -2,6 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,8 +13,35 @@ const ADAPTERS_DIR = path.join(__dirname, 'adapters');
 const VALID_MODES = new Set(['plan', 'edit', 'full']);
 const MAX_ARGV_PROMPT_CHARS = 28000;
 const VERIFY_TIMEOUT_MS = 300_000;
+const AUTH_STATUS_TIMEOUT_MS = 15_000;
 const RESPONSE_TAIL_CHARS = 4000;
 const MAX_SCAN_FILE_BYTES = 2 * 1024 * 1024;
+const AUTH_LOGIN_HINT =
+  'hint=Login is interactive: the user must do it in their own terminal. Never ask the user to paste API keys into the chat.';
+
+// Bounded regexes (no nested quantifiers) to avoid ReDoS.
+const AUTH_ERROR_PATTERNS = [
+  /unauthori[sz]ed/i,
+  /\b401\b/,
+  /not (?:logged|signed) in/i,
+  /log ?in required/i,
+  /please (?:log ?in|sign in|authenticate|login)/i,
+  /invalid api[ _-]?key/i,
+  /missing api[ _-]?key/i,
+  /api[ _-]?key (?:is )?(?:not set|required|missing)/i,
+  /authentication (?:failed|required)/i,
+  /IneligibleTierError/i,
+  /no credentials/i,
+  /token (?:has )?expired/i,
+  /no auth type/i,
+  /configure an auth type/i,
+  /\b[A-Z][A-Z0-9_]{0,40}(?:API_KEY|ACCOUNT_ID|GATEWAY_ID|TOKEN)\b[^\n]{0,80}\b(?:missing|not set|required)\b/,
+];
+
+export function detectAuthError(text) {
+  if (!text) return false;
+  return AUTH_ERROR_PATTERNS.some((re) => re.test(text));
+}
 
 // Bounded regexes (no nested quantifiers) to avoid ReDoS.
 const LEAK_RULES = [
@@ -310,29 +338,37 @@ export function unwrapNpmShim(shimPath) {
   return null;
 }
 
-function spawnBin(resolved, args, spawnOpts) {
+export function spawnBin(resolved, args, spawnOpts, adapter = null) {
   const isWin = process.platform === 'win32';
+  if (typeof adapter?.resolveLauncher === 'function') {
+    const custom = adapter.resolveLauncher(resolved);
+    if (custom) resolved = custom;
+  }
   if (resolved.kind === 'cmd') {
     const real = unwrapNpmShim(resolved.path);
     if (real) resolved = real;
   }
+  const finalArgs = resolved.prefixArgs?.length ? [...resolved.prefixArgs, ...args] : args;
+  const opts = resolved.env
+    ? { ...spawnOpts, env: { ...(spawnOpts.env ?? process.env), ...resolved.env } }
+    : spawnOpts;
   if (resolved.kind === 'node-script') {
-    return spawn(process.execPath, [resolved.path, ...args], {
-      ...spawnOpts,
+    return spawn(process.execPath, [resolved.path, ...finalArgs], {
+      ...opts,
       detached: !isWin,
       windowsHide: true,
     });
   }
   if (resolved.kind === 'cmd') {
-    const cmdLine = buildCmdCommand(resolved.path, args);
+    const cmdLine = buildCmdCommand(resolved.path, finalArgs);
     return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmdLine], {
-      ...spawnOpts,
+      ...opts,
       windowsVerbatimArguments: true,
       windowsHide: true,
     });
   }
-  return spawn(resolved.path, args, {
-    ...spawnOpts,
+  return spawn(resolved.path, finalArgs, {
+    ...opts,
     detached: !isWin,
     windowsHide: true,
   });
@@ -388,7 +424,7 @@ function runGit(cwd, args) {
   return res;
 }
 
-export function ensureGitExclude(cwd) {
+export function ensureGitExclude(cwd, extraPatterns = []) {
   const res = runGit(cwd, ['rev-parse', '--git-common-dir']);
   if (res.status !== 0 || !res.stdout) return false;
   const gitDir = path.resolve(cwd, res.stdout.trim());
@@ -397,18 +433,16 @@ export function ensureGitExclude(cwd) {
     fs.mkdirSync(path.dirname(excludePath), { recursive: true });
     let content = '';
     if (fs.existsSync(excludePath)) content = fs.readFileSync(excludePath, 'utf8');
-    const hasEntry = content
-      .split(/\r?\n/)
-      .some((line) => line.trim() === '.agent-runs/' || line.trim() === '.agent-runs');
-    if (!hasEntry) {
-      const prefix = content.length > 0 && !content.endsWith('\n') ? '\n' : '';
-      fs.appendFileSync(excludePath, `${prefix}.agent-runs/\n`, 'utf8');
-      return true;
-    }
+    const existing = new Set(content.split(/\r?\n/).map((l) => l.trim()));
+    if (existing.has('.agent-runs')) existing.add('.agent-runs/');
+    const missing = ['.agent-runs/', ...extraPatterns].filter((p) => !existing.has(p));
+    if (missing.length === 0) return false;
+    const prefix = content.length > 0 && !content.endsWith('\n') ? '\n' : '';
+    fs.appendFileSync(excludePath, prefix + missing.join('\n') + '\n', 'utf8');
+    return true;
   } catch {
     return false;
   }
-  return false;
 }
 
 export function scanLinesForLeaks(lines, file) {
@@ -600,19 +634,116 @@ function runVerifyCommand(cmd, cwd) {
   });
 }
 
-function runCheck(adapter, opts) {
+function printInstallHints(adapter) {
+  for (const cmd of adapter.install ?? []) {
+    console.log(`install=${cmd}`);
+  }
+  console.log(
+    "hint=Install it yourself in your terminal, then re-run. Claude must not install it without the user's OK."
+  );
+}
+
+function printAuthSteps(adapter) {
+  for (const step of adapter.auth?.steps ?? []) {
+    console.log(`auth_step=${step}`);
+  }
+}
+
+async function checkAuth(adapter, resolved, opts, extraArgs) {
+  if (typeof adapter.preflight === 'function') {
+    const pre = await adapter.preflight({
+      cwd: opts.cwd,
+      env: process.env,
+      model: opts.model,
+      extraArgs,
+      homeDir: os.homedir(),
+    });
+    if (pre?.outcome === 'AUTH_REQUIRED') {
+      return { state: 'MISSING', reason: pre.reason || 'authentication required' };
+    }
+  }
+  const auth = adapter.auth ?? {};
+  const setVar = (auth.envVars ?? []).find((name) => Boolean(process.env[name]?.trim()));
+  if (setVar) {
+    return { state: 'OK', reason: `${setVar} set` };
+  }
+  if (!auth.statusArgs?.length) {
+    return { state: 'UNKNOWN', reason: 'no status check or auth env var' };
+  }
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnBin(
+        resolved,
+        auth.statusArgs,
+        {
+          cwd: opts.cwd,
+          env: process.env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+        adapter
+      );
+    } catch (err) {
+      resolve({ state: 'MISSING', reason: `status error: ${err.message}` });
+      return;
+    }
+    let timedOut = false;
+    let bytes = 0;
+    const chunks = [];
+    const onData = (chunk) => {
+      if (bytes >= 8192) return;
+      const slice = chunk.length > 8192 - bytes ? chunk.subarray(0, 8192 - bytes) : chunk;
+      chunks.push(slice);
+      bytes += slice.length;
+    };
+    child.stdout?.on('data', onData);
+    child.stderr?.on('data', onData);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, AUTH_STATUS_TIMEOUT_MS);
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ state: 'MISSING', reason: `status error: ${err.message}` });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const output = Buffer.concat(chunks).toString('utf8');
+      if (timedOut) {
+        resolve({ state: 'MISSING', reason: 'status command timed out' });
+      } else if (code === 0) {
+        if (detectAuthError(output)) {
+          resolve({ state: 'MISSING', reason: 'status output: not logged in' });
+        } else {
+          resolve({ state: 'OK', reason: `${auth.statusArgs.join(' ')} exited 0` });
+        }
+      } else {
+        resolve({ state: 'MISSING', reason: `${auth.statusArgs.join(' ')} exited ${code ?? 1}` });
+      }
+    });
+  });
+}
+
+async function runCheck(adapter, opts, extraArgs = []) {
   const resolved = resolveBin(adapter.bins, opts.bin);
   if (!resolved) {
     console.log(`CHECK cli=${adapter.name} status=NOT_INSTALLED bins=${adapter.bins.join(',')}`);
+    printInstallHints(adapter);
     return 1;
   }
-  const child = spawnBin(resolved, ['--version'], {
-    cwd: opts.cwd,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawnBin(
+    resolved,
+    ['--version'],
+    {
+      cwd: opts.cwd,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+    adapter
+  );
 
-  return new Promise((resolve) => {
+  const versionRes = await new Promise((resolve) => {
     let out = '';
     const onData = (c) => {
       out += c.toString('utf8');
@@ -638,6 +769,15 @@ function runCheck(adapter, opts) {
       }
     });
   });
+
+  if (versionRes !== 0) return versionRes;
+
+  const authRes = await checkAuth(adapter, resolved, opts, extraArgs);
+  console.log(`auth=${authRes.state} (${authRes.reason})`);
+  if (authRes.state !== 'OK') {
+    printAuthSteps(adapter);
+  }
+  return 0;
 }
 
 function formatOutDisplay(outDir, cwd) {
@@ -703,8 +843,16 @@ export async function main(argv = process.argv.slice(2)) {
     return 2;
   }
 
+  let extraArgs = [];
+  try {
+    extraArgs = splitExtraArgs(opts.extra);
+  } catch (err) {
+    console.error(`ERROR: ${err.message}`);
+    return 2;
+  }
+
   if (opts.check) {
-    return await runCheck(adapter, opts);
+    return await runCheck(adapter, opts, extraArgs);
   }
 
   let prompt;
@@ -738,14 +886,6 @@ export async function main(argv = process.argv.slice(2)) {
     cwd: opts.cwd,
     outDir,
   });
-
-  let extraArgs = [];
-  try {
-    extraArgs = splitExtraArgs(opts.extra);
-  } catch (err) {
-    console.error(`ERROR: ${err.message}`);
-    return 2;
-  }
 
   const finalArgs = [...built.args, ...extraArgs];
   const delivery = built.stdin !== undefined ? 'stdin' : built.promptFile ? 'file' : 'argv';
@@ -796,10 +936,46 @@ export async function main(argv = process.argv.slice(2)) {
     }
     console.log(`AGENT_RUN cli=${adapter.name} outcome=NOT_INSTALLED exit=1 secs=0 out=${outLabel}`);
     console.log(`error=CLI binary not found on PATH (${(opts.bin ? [opts.bin] : adapter.bins).join(', ')})`);
+    printInstallHints(adapter);
     return 1;
   }
 
-  ensureGitExclude(opts.cwd);
+  const childEnv = built.env ? { ...process.env, ...built.env } : process.env;
+
+  if (typeof adapter.preflight === 'function') {
+    const pre = await adapter.preflight({
+      cwd: opts.cwd,
+      env: childEnv,
+      model: opts.model,
+      extraArgs,
+      homeDir: os.homedir(),
+    });
+    if (pre?.outcome === 'AUTH_REQUIRED') {
+      ensureGitExclude(opts.cwd, adapter.gitExclude ?? []);
+      fs.mkdirSync(outDir, { recursive: true });
+      const statusObj = {
+        cli: adapter.name,
+        cmd: [resolved.path, ...sanitizedArgs],
+        mode: opts.mode,
+        model: opts.model,
+        outcome: 'AUTH_REQUIRED',
+        exitCode: 1,
+        secs: 0,
+        verify: null,
+        authRequired: true,
+      };
+      fs.writeFileSync(path.join(outDir, 'status.json'), JSON.stringify(statusObj, null, 2) + '\n', 'utf8');
+      const outDisplay = formatOutDisplay(outDir, opts.cwd);
+      console.log(`AGENT_RUN cli=${adapter.name} outcome=AUTH_REQUIRED exit=1 secs=0 out=${outDisplay}`);
+      if (pre.reason) console.log(`reason=${pre.reason}`);
+      console.log('warn=auth_required');
+      printAuthSteps(adapter);
+      console.log(AUTH_LOGIN_HINT);
+      return 1;
+    }
+  }
+
+  ensureGitExclude(opts.cwd, adapter.gitExclude ?? []);
   fs.mkdirSync(outDir, { recursive: true });
 
   const promptPath = path.join(outDir, 'prompt.md');
@@ -812,7 +988,6 @@ export async function main(argv = process.argv.slice(2)) {
   const stderrStream = fs.createWriteStream(stderrPath);
 
   const startMs = Date.now();
-  const childEnv = built.env ? { ...process.env, ...built.env } : process.env;
 
   const runResult = await new Promise((resolve) => {
     let outcome = null;
@@ -821,11 +996,16 @@ export async function main(argv = process.argv.slice(2)) {
     let child;
 
     try {
-      child = spawnBin(resolved, finalArgs, {
-        cwd: opts.cwd,
-        env: childEnv,
-        stdio: [delivery === 'stdin' ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-      });
+      child = spawnBin(
+        resolved,
+        finalArgs,
+        {
+          cwd: opts.cwd,
+          env: childEnv,
+          stdio: [delivery === 'stdin' ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        },
+        adapter
+      );
     } catch (err) {
       responseStream.end();
       stderrStream.end(`${err.message}\n`);
@@ -914,10 +1094,32 @@ export async function main(argv = process.argv.slice(2)) {
 
   const secs = Math.round(((Date.now() - startMs) / 1000) * 10) / 10;
 
+  // Prefer codex's last.md when present and non-empty; otherwise response.md.
+  const lastMdPath = path.join(outDir, 'last.md');
+  const responseTail = readTail(responsePath, RESPONSE_TAIL_CHARS).trim();
+  let tail = fs.existsSync(lastMdPath) ? readTail(lastMdPath, RESPONSE_TAIL_CHARS).trim() : '';
+  if (!tail) tail = responseTail;
+
+  let errTail = '';
+  let agentError = false;
+  if (runResult.outcome === 'DONE' && Array.isArray(adapter.errorPatterns) && adapter.errorPatterns.length > 0) {
+    errTail = readTail(stderrPath, 1500).trim();
+    if (adapter.errorPatterns.some((re) => re.test(responseTail) || re.test(tail) || re.test(errTail))) {
+      agentError = true;
+      runResult.outcome = 'FAILED';
+    }
+  }
+
   let verifyResult = null;
   if (opts.verify && runResult.outcome === 'DONE' && opts.mode !== 'plan') {
     verifyResult = await runVerifyCommand(opts.verify, opts.cwd);
   }
+
+  const needsDiag = !tail || runResult.outcome !== 'DONE';
+  if (needsDiag && !errTail) {
+    errTail = readTail(stderrPath, 1500).trim();
+  }
+  const authRequired = needsDiag && detectAuthError(`${errTail}\n${tail}`);
 
   const statusObj = {
     cli: adapter.name,
@@ -928,6 +1130,7 @@ export async function main(argv = process.argv.slice(2)) {
     exitCode: runResult.exitCode,
     secs,
     verify: verifyResult ? verifyResult.status : null,
+    ...(authRequired ? { authRequired: true } : {}),
   };
   fs.writeFileSync(statusPath, JSON.stringify(statusObj, null, 2) + '\n', 'utf8');
 
@@ -957,23 +1160,19 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`error=${runResult.spawnErrorMsg}`);
   }
 
-  // Prefer codex's last.md when present and non-empty; otherwise response.md.
-  const lastMdPath = path.join(outDir, 'last.md');
-  let tail = '';
-  if (fs.existsSync(lastMdPath)) {
-    tail = readTail(lastMdPath, RESPONSE_TAIL_CHARS).trim();
-  }
-  if (!tail) {
-    tail = readTail(responsePath, RESPONSE_TAIL_CHARS).trim();
-  }
   if (tail) {
     console.log(`--- response (tail, max ${RESPONSE_TAIL_CHARS} chars) ---`);
     console.log(tail);
   }
   // Empty stdout or a failed run: surface stderr so permission denials / auth errors are visible.
-  if (!tail || runResult.outcome !== 'DONE') {
+  if (needsDiag) {
     if (!tail && runResult.outcome === 'DONE') console.log('warn=empty_response');
-    const errTail = readTail(stderrPath, 1500).trim();
+    if (agentError) console.log('warn=agent_error (exit 0 but error in output)');
+    if (authRequired) {
+      console.log('warn=auth_required');
+      printAuthSteps(adapter);
+      console.log(AUTH_LOGIN_HINT);
+    }
     if (errTail) {
       console.log('--- stderr (tail, max 1500 chars) ---');
       console.log(errTail);

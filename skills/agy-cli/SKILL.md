@@ -19,6 +19,14 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli agy --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to install Antigravity CLI per Google Antigravity documentation and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Run `agy` interactively once in your own terminal and sign in with your Google account.
+  2. Run `agy usage` to confirm quota once signed in.
+  3. Re-run `--check` once signed in.
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash

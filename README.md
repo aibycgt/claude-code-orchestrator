@@ -10,13 +10,13 @@ Each supported CLI has a lightweight `SKILL.md` that teaches Claude Code when to
 
 | CLI | Skill | Tested Status |
 | --- | --- | --- |
-| `agy` | `agy-cli` | Verified end-to-end |
-| `gemini` | `gemini-cli` | Runner verified; auth depends on account (`GEMINI_API_KEY` recommended) |
-| `codex` | `codex-cli` | Adapter unit-tested; not run against a real install |
-| `qwen` | `qwen-cli` | Adapter unit-tested; not run against a real install |
-| `opencode` | `opencode-cli` | Adapter unit-tested; not run against a real install |
-| `aider` | `aider-cli` | Adapter unit-tested; not run against a real install |
-| `cursor` | `cursor-cli` | Adapter unit-tested; not run against a real install |
+| `agy` | `agy-cli` | Runner + auth check verified; model call depends on provider config |
+| `codex` | `codex-cli` | Runner + auth check verified; model call depends on provider config |
+| `gemini` | `gemini-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
+| `qwen` | `qwen-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
+| `opencode` | `opencode-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
+| `aider` | `aider-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
+| `cursor` | `cursor-cli` | Installed and run for real: runner, launcher bypass and auth detection verified; no model call without login |
 
 ## Documentation
 
@@ -124,7 +124,7 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 | `agy` | `--mode plan` | `--mode accept-edits` | `--dangerously-skip-permissions` | `--continue` |
 | `opencode` | `--agent plan` | `--agent build` | `--agent build` | `--continue` |
 | `aider` | `--chat-mode ask` | default edit + `--yes-always --no-auto-commits` | same as `edit` | `--restore-chat-history` |
-| `cursor` | `--mode plan` | `--force` | `--force` | `--resume` |
+| `cursor` | `--mode plan` | `--force` | `--force` | `--continue` |
 
 ## Safety Notes
 

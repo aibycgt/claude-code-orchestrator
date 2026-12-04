@@ -48,6 +48,7 @@ Exit code is `0` **only** when `outcome=DONE` and `--verify` (if run) is `PASS`.
 | `TIMEOUT` | Exceeded `--max-sec`; process tree killed |
 | `SPAWN_ERROR` | Failed to spawn executable or unsafe `.cmd` newline arg |
 | `NOT_INSTALLED` | None of the adapter's `bins` were found on PATH |
+| `AUTH_REQUIRED` | Adapter `preflight()` detected missing auth before spawn (exit `1`) |
 
 ## Output Format & Artifacts
 
@@ -74,6 +75,9 @@ export default {
     // opts: { prompt, mode, model, continue, addDirs, files, cwd, outDir }
     return { args: ['--flag'], stdin: opts.prompt }; // or promptFile: true, optional env: {}
   },
+  // Optional: resolveLauncher(resolvedBin) -> null | { path, kind, prefixArgs?, env? } (in spawnBin, before unwrapNpmShim)
+  // Optional: preflight({ cwd, env, model, extraArgs, homeDir }) -> null | { outcome: 'AUTH_REQUIRED', reason }
+  // Optional: errorPatterns: [/.../] (turns exit-0 DONE into FAILED with warn=agent_error)
   notes: 'Short summary of prompt delivery and quirks.',
 };
 ```

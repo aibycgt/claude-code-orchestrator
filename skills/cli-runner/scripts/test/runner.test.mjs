@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { scanDiffForLeaks, scanLinesForLeaks } from '../agent-run.mjs';
+import { detectAuthError, main, scanDiffForLeaks, scanLinesForLeaks } from '../agent-run.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RUNNER = path.resolve(__dirname, '../agent-run.mjs');
@@ -354,3 +354,297 @@ test('Windows .cmd shim quoting prevents metacharacter injection', { skip: proce
   const received = JSON.parse(argsLine.slice(5));
   assert.ok(received.includes(payload), `expected literal payload in ${JSON.stringify(received)}`);
 });
+
+test('detectAuthError matches auth failures and ignores unrelated text', () => {
+  for (const sample of [
+    '401',
+    'HTTP 401 Unauthorized',
+    'unauthorised access',
+    'User is not logged in',
+    'You are not signed in.',
+    'login required',
+    'Please sign in before continuing',
+    'Please authenticate via browser',
+    'Invalid API_KEY provided',
+    'Missing api-key',
+    'API key is not set',
+    'Authentication failed',
+    'IneligibleTierError: free tier ineligible',
+    'No credentials found',
+    'OAuth token has expired',
+    'No auth type is selected. Please configure an auth type',
+    'Please configure an auth type before running',
+    'CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_GATEWAY_ID missing. Set with: export ...',
+    'OPENAI_API_KEY is required',
+    'GITHUB_TOKEN not set',
+  ]) {
+    assert.equal(detectAuthError(sample), true, `expected match for: ${sample}`);
+  }
+
+  for (const benign of [
+    '',
+    null,
+    undefined,
+    '4010 files',
+    '4010 files scanned',
+    'TOKEN_COUNT 5',
+    'Tests passed',
+    'Logged in using ChatGPT',
+  ]) {
+    assert.equal(detectAuthError(benign), false, `expected no match for: ${String(benign)}`);
+  }
+});
+
+test('auth error during run prints warn=auth_required, auth_step, hint, and sets status.json authRequired', (t) => {
+  const dir = makeTempDir('agent-run-auth-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const outDir = path.join(dir, 'out');
+  const res = runRunner(
+    ['--cli', 'codex', '--bin', FAKE_CLI, '--cwd', dir, '--out-dir', outDir, '--prompt', 'hi'],
+    { env: { FAKE_CLI_MODE: 'auth-error' } }
+  );
+
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /AGENT_RUN cli=codex outcome=FAILED exit=1/);
+  assert.match(res.stdout, /warn=auth_required/);
+  assert.match(res.stdout, /auth_step=.*codex login/);
+  assert.match(res.stdout, /hint=Login is interactive:/);
+  const status = JSON.parse(fs.readFileSync(path.join(outDir, 'status.json'), 'utf8'));
+  assert.equal(status.authRequired, true);
+});
+
+test('NOT_INSTALLED prints install= and hint= for both --check and normal run', (t) => {
+  const dir = makeTempDir('agent-run-notinstalled-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const missingBin = path.join(dir, 'no-such-bin');
+
+  const checkRes = runRunner(['--cli', 'codex', '--bin', missingBin, '--check']);
+  assert.equal(checkRes.status, 1);
+  assert.match(checkRes.stdout, /CHECK cli=codex status=NOT_INSTALLED/);
+  assert.match(checkRes.stdout, /install=npm i -g @openai\/codex/);
+  assert.match(checkRes.stdout, /hint=Install it yourself in your terminal/);
+
+  const runRes = runRunner(['--cli', 'codex', '--bin', missingBin, '--cwd', dir, '--prompt', 'hi']);
+  assert.equal(runRes.status, 1);
+  assert.match(runRes.stdout, /AGENT_RUN cli=codex outcome=NOT_INSTALLED exit=1/);
+  assert.match(runRes.stdout, /install=npm i -g @openai\/codex/);
+  assert.match(runRes.stdout, /hint=Install it yourself in your terminal/);
+});
+
+test('--check reports auth=OK, MISSING, and UNKNOWN with exit 0 when installed', () => {
+  const clearEnv = {
+    OPENAI_API_KEY: '',
+    GEMINI_API_KEY: '',
+    GOOGLE_API_KEY: '',
+    CURSOR_API_KEY: '',
+  };
+
+  // envVar set -> auth=OK
+  const envOk = runRunner(['--cli', 'codex', '--bin', FAKE_CLI, '--check'], {
+    env: { ...clearEnv, OPENAI_API_KEY: 'dummy-test-placeholder', FAKE_CLI_STATUS_EXIT: '1' },
+  });
+  assert.equal(envOk.status, 0);
+  assert.match(envOk.stdout, /auth=OK \(OPENAI_API_KEY set\)/);
+  assert.ok(!envOk.stdout.includes('auth_step='));
+
+  // statusArgs exit 0 -> auth=OK
+  const statusOk = runRunner(['--cli', 'codex', '--bin', FAKE_CLI, '--check'], {
+    env: { ...clearEnv, FAKE_CLI_STATUS_EXIT: '0', FAKE_CLI_STATUS_OUT: 'Logged in using ChatGPT' },
+  });
+  assert.equal(statusOk.status, 0);
+  assert.match(statusOk.stdout, /auth=OK \(login status exited 0\)/);
+
+  // statusArgs exit 0 but prints "Not logged in" -> auth=MISSING
+  const statusLoggedOut = runRunner(['--cli', 'cursor', '--bin', FAKE_CLI, '--check'], {
+    env: { ...clearEnv, FAKE_CLI_STATUS_EXIT: '0', FAKE_CLI_STATUS_OUT: 'Not logged in' },
+  });
+  assert.equal(statusLoggedOut.status, 0);
+  assert.match(statusLoggedOut.stdout, /auth=MISSING \(status output: not logged in\)/);
+  assert.match(statusLoggedOut.stdout, /auth_step=.*cursor-agent login/);
+
+  // statusArgs exit 1 -> auth=MISSING + auth_step lines, still exit 0
+  const statusMissing = runRunner(['--cli', 'codex', '--bin', FAKE_CLI, '--check'], {
+    env: { ...clearEnv, FAKE_CLI_STATUS_EXIT: '1' },
+  });
+  assert.equal(statusMissing.status, 0);
+  assert.match(statusMissing.stdout, /auth=MISSING \(/);
+  assert.match(statusMissing.stdout, /auth_step=.*codex login/);
+
+  // no envVar and no statusArgs -> auth=UNKNOWN + auth_step lines, still exit 0
+  const unknown = runRunner(['--cli', 'gemini', '--bin', FAKE_CLI, '--check'], {
+    env: clearEnv,
+  });
+  assert.equal(unknown.status, 0);
+  assert.match(unknown.stdout, /auth=UNKNOWN \(/);
+  assert.match(unknown.stdout, /auth_step=/);
+});
+
+test('preflight AUTH_REQUIRED blocks spawn, skips --dry-run, and reports auth=MISSING in --check', (t) => {
+  const tmp = makeTempDir('agent-run-preflight-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const cwd = path.join(tmp, 'repo');
+  const fakeHome = path.join(tmp, 'home');
+  const outDir = path.join(tmp, 'out');
+  const marker = path.join(tmp, 'spawned.marker');
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.mkdirSync(fakeHome, { recursive: true });
+
+  const cleanEnv = {
+    HOME: fakeHome,
+    USERPROFILE: fakeHome,
+    OPENAI_API_KEY: '',
+    ANTHROPIC_API_KEY: '',
+    GEMINI_API_KEY: '',
+    OPENROUTER_API_KEY: '',
+    DEEPSEEK_API_KEY: '',
+    FAKE_CLI_MARKER_FILE: marker,
+  };
+
+  // --dry-run skips preflight
+  const dry = runRunner(
+    ['--cli', 'aider', '--bin', FAKE_CLI, '--cwd', cwd, '--prompt', 'hi', '--dry-run'],
+    { env: cleanEnv }
+  );
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /DRY_RUN cli=aider/);
+  assert.equal(fs.existsSync(marker), false);
+
+  // --check reports auth=MISSING (reason) when preflight returns AUTH_REQUIRED
+  const chk = runRunner(['--cli', 'aider', '--bin', FAKE_CLI, '--cwd', cwd, '--check'], { env: cleanEnv });
+  assert.equal(chk.status, 0, chk.stderr);
+  assert.match(chk.stdout, /auth=MISSING \(no aider API key configured/);
+  assert.match(chk.stdout, /auth_step=/);
+
+  // Real run -> AUTH_REQUIRED, exit 1, marker file NOT created, status.json written
+  const res = runRunner(
+    ['--cli', 'aider', '--bin', FAKE_CLI, '--cwd', cwd, '--out-dir', outDir, '--prompt', 'hi'],
+    { env: cleanEnv }
+  );
+  assert.equal(res.status, 1);
+  assert.equal(fs.existsSync(marker), false, 'preflight AUTH_REQUIRED must not spawn CLI');
+  assert.match(res.stdout, /AGENT_RUN cli=aider outcome=AUTH_REQUIRED exit=1/);
+  assert.match(res.stdout, /reason=no aider API key configured/);
+  assert.match(res.stdout, /warn=auth_required/);
+  assert.match(res.stdout, /auth_step=/);
+  assert.match(res.stdout, /hint=Login is interactive:/);
+  const status = JSON.parse(fs.readFileSync(path.join(outDir, 'status.json'), 'utf8'));
+  assert.equal(status.outcome, 'AUTH_REQUIRED');
+  assert.equal(status.authRequired, true);
+});
+
+test('errorPatterns turn exit-0 DONE into FAILED with warn=agent_error', (t) => {
+  const tmp = makeTempDir('agent-run-errpat-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const outDir = path.join(tmp, 'out');
+  const res = runRunner(
+    ['--cli', 'aider', '--bin', FAKE_CLI, '--cwd', tmp, '--out-dir', outDir, '--prompt', 'hi'],
+    {
+      env: {
+        HOME: tmp,
+        USERPROFILE: tmp,
+        OPENROUTER_API_KEY: 'dummy-test-placeholder',
+        FAKE_CLI_STDOUT: 'litellm.NotFoundError: model does not exist',
+      },
+    }
+  );
+
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /AGENT_RUN cli=aider outcome=FAILED exit=0/);
+  assert.match(res.stdout, /warn=agent_error \(exit 0 but error in output\)/);
+  assert.match(res.stdout, /litellm\.NotFoundError/);
+  const status = JSON.parse(fs.readFileSync(path.join(outDir, 'status.json'), 'utf8'));
+  assert.equal(status.outcome, 'FAILED');
+  assert.equal(status.exitCode, 0);
+
+  // Also matches stderr tail (OpenrouterException)
+  const outDir2 = path.join(tmp, 'out2');
+  const res2 = runRunner(
+    ['--cli', 'aider', '--bin', FAKE_CLI, '--cwd', tmp, '--out-dir', outDir2, '--prompt', 'hi'],
+    {
+      env: {
+        HOME: tmp,
+        USERPROFILE: tmp,
+        OPENROUTER_API_KEY: 'dummy-test-placeholder',
+        FAKE_CLI_STDERR: 'OpenrouterException: rate limit',
+      },
+    }
+  );
+  assert.equal(res2.status, 1);
+  assert.match(res2.stdout, /AGENT_RUN cli=aider outcome=FAILED exit=0/);
+  assert.match(res2.stdout, /warn=agent_error \(exit 0 but error in output\)/);
+  assert.match(res2.stdout, /OpenrouterException/);
+});
+
+test(
+  'cursor Windows launcher bypass via main() passes multi-line prompt intact and checks status output',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const tmp = makeTempDir('agent-run-cursor-win-');
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    const shim = path.join(tmp, 'cursor-agent.cmd');
+    fs.writeFileSync(shim, '@echo off\r\nexit /b 99\r\n', 'utf8');
+
+    const verDir = path.join(tmp, 'versions', '2026.12.4-10-00-00-abc123');
+    fs.mkdirSync(verDir, { recursive: true });
+    fs.copyFileSync(process.execPath, path.join(verDir, 'node.exe'));
+    fs.writeFileSync(
+      path.join(verDir, 'index.js'),
+      `const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2026.12.4-abc123'); process.exit(0); }
+if (args[0] === 'status') { console.log('Not logged in'); process.exit(0); }
+console.log('ARGS:' + JSON.stringify(args));
+console.log('INVOKED_AS:' + (process.env.CURSOR_INVOKED_AS || ''));
+`,
+      'utf8'
+    );
+
+    const workDir = path.join(tmp, 'work');
+    const outDir = path.join(tmp, 'out');
+    fs.mkdirSync(workDir, { recursive: true });
+
+    const multiLinePrompt = 'Line 1 & %PATH%\nLine 2 "quoted"\nLine 3';
+    const logs = [];
+    const origLog = console.log;
+    const prevKey = process.env.CURSOR_API_KEY;
+    delete process.env.CURSOR_API_KEY;
+    console.log = (...items) => logs.push(items.join(' '));
+    try {
+      const checkCode = await main(['--cli', 'cursor', '--bin', shim, '--cwd', workDir, '--check']);
+      assert.equal(checkCode, 0);
+
+      const runCode = await main([
+        '--cli',
+        'cursor',
+        '--bin',
+        shim,
+        '--cwd',
+        workDir,
+        '--out-dir',
+        outDir,
+        '--prompt',
+        multiLinePrompt,
+      ]);
+      assert.equal(runCode, 0);
+    } finally {
+      console.log = origLog;
+      if (prevKey !== undefined) process.env.CURSOR_API_KEY = prevKey;
+    }
+
+    const combinedLogs = logs.join('\n');
+    assert.match(combinedLogs, /CHECK cli=cursor status=OK/);
+    assert.match(combinedLogs, /auth=MISSING \(status output: not logged in\)/);
+    assert.match(combinedLogs, /AGENT_RUN cli=cursor outcome=DONE exit=0/);
+
+    const resp = fs.readFileSync(path.join(outDir, 'response.md'), 'utf8');
+    const argsLine = resp.split(/\r?\n/).find((l) => l.startsWith('ARGS:'));
+    assert.ok(argsLine, `missing ARGS line in: ${resp}`);
+    const received = JSON.parse(argsLine.slice(5));
+    assert.ok(received.includes('--trust'));
+    assert.ok(received.includes(multiLinePrompt), `expected intact multi-line prompt in ${JSON.stringify(received)}`);
+    assert.match(resp, /INVOKED_AS:cursor-agent\.cmd/);
+  }
+);

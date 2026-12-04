@@ -19,7 +19,7 @@ sequenceDiagram
     C->>R: node agent-run.mjs --cli <name> --mode edit --prompt ...
     R->>A: loadAdapter(cli) + buildArgs(opts)
     A-->>R: { args, stdin?, promptFile?, env? }
-    R->>R: resolveBin() + unwrapNpmShim()
+    R->>R: resolveBin() + resolveLauncher() / unwrapNpmShim()
     R->>Git: ensureGitExclude() (.git/info/exclude)
     R->>Git: write <outDir>/prompt.md
     R->>CLI: spawnBin() + start max-sec & stall-sec timers
@@ -56,12 +56,15 @@ For `argv` delivery, `agent-run.mjs` enforces `MAX_ARGV_PROMPT_CHARS = 28000`. P
    - `.cmd` / `.bat` on Windows → `cmd`.
    - Anything else → `direct`.
 
-When `kind === 'cmd'`, `spawnBin` calls `unwrapNpmShim(shimPath)`:
-- Reads the `.cmd` file and looks for the npm shim line containing `%*` and `%dp0%`.
-- Resolves the target path relative to the shim directory.
-- If the target ends in `.exe`, spawns it directly (`kind: 'direct'`).
-- If the target is invoked via `%_prog%` or `node(.exe)`, spawns `process.execPath` with `[target, ...args]` (`kind: 'node-script'`).
-- **Fallback:** If the `.cmd`/`.bat` file is not a recognized npm shim, `buildCmdCommand` spawns `cmd.exe /d /s /c` with `windowsVerbatimArguments: true`. Each argument is MSVC-quoted and cmd-metacharacter-escaped (`()%!^"<>&|`) twice by `quoteCmdArg`. Newlines in `cmd` arguments throw immediately (`SPAWN_ERROR`) because `cmd.exe` cannot safely pass literal newlines.
+Before falling back to `cmd.exe`, `spawnBin` checks two bypasses in order:
+
+1. **Adapter `resolveLauncher(resolvedBin)` hook (if defined):** Returns `null` or `{ path, kind, prefixArgs?, env? }`. When non-null, `spawnBin` spawns the returned `path`, prepends `prefixArgs`, and merges `env` (used for both runs and `--check`/`status`). For example, `cursor` on Windows bypasses `cursor-agent.cmd` → `powershell -File cursor-agent.ps1` by resolving the newest `versions/<ver>/node.exe` and `index.js` directly (`CURSOR_INVOKED_AS` set to the shim basename), allowing multi-line prompts without `cmd.exe`.
+2. **NPM shim unwrapping (`unwrapNpmShim(shimPath)` when `kind === 'cmd'`):**
+   - Reads the `.cmd` file and looks for the npm shim line containing `%*` and `%dp0%`.
+   - Resolves the target path relative to the shim directory.
+   - If the target ends in `.exe`, spawns it directly (`kind: 'direct'`).
+   - If the target is invoked via `%_prog%` or `node(.exe)`, spawns `process.execPath` with `[target, ...args]` (`kind: 'node-script'`).
+   - **Fallback:** If the `.cmd`/`.bat` file is not a recognized launcher or npm shim, `buildCmdCommand` spawns `cmd.exe /d /s /c` with `windowsVerbatimArguments: true`. Each argument is MSVC-quoted and cmd-metacharacter-escaped (`()%!^"<>&|`) twice by `quoteCmdArg`. Newlines in `cmd` arguments throw immediately (`SPAWN_ERROR`) because `cmd.exe` cannot safely pass literal newlines.
 
 ## Watchdog & Process-Tree Termination
 

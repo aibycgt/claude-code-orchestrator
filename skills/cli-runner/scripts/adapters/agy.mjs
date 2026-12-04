@@ -7,6 +7,14 @@ const MODE_FLAGS = {
 export default {
   name: 'agy',
   bins: ['agy'],
+  install: ['Install Antigravity CLI per Google Antigravity documentation'],
+  auth: {
+    steps: [
+      'Run `agy` interactively once in your own terminal and sign in with your Google account',
+      'Run `agy usage` to confirm quota once signed in',
+    ],
+    envVars: [],
+  },
   buildArgs(opts) {
     const modeFlags = MODE_FLAGS[opts.mode] ?? MODE_FLAGS.edit;
     const args = ['-p', opts.prompt];

@@ -9,6 +9,15 @@ const MODE_FLAGS = {
 export default {
   name: 'codex',
   bins: ['codex'],
+  install: ['npm i -g @openai/codex'],
+  auth: {
+    steps: [
+      'Run `codex login` in your own terminal (opens browser, sign in with ChatGPT)',
+      'Or: set OPENAI_API_KEY in your shell environment, then `codex login --with-api-key` (reads key from stdin)',
+    ],
+    envVars: ['OPENAI_API_KEY'],
+    statusArgs: ['login', 'status'],
+  },
   buildArgs(opts) {
     const modeFlags = MODE_FLAGS[opts.mode] ?? MODE_FLAGS.edit;
     const args = ['exec'];

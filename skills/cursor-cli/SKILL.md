@@ -10,14 +10,24 @@ Runs Cursor Agent CLI (`cursor-agent` or `agent`) headlessly through `cli-runner
 ## Install & Auth
 
 ```bash
-curl https://cursor.com/install -fsS | bash   # or see Cursor CLI docs for Windows
-cursor-agent login                            # or set CURSOR_API_KEY
+curl https://cursor.com/install -fsS | bash              # macOS / Linux
+irm 'https://cursor.com/install?win32=true' | iex         # Windows PowerShell (%LOCALAPPDATA%\cursor-agent; open a new terminal for PATH)
+cursor-agent login                                        # or set CURSOR_API_KEY
 ```
 
 Verify availability before delegating:
 ```bash
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli cursor --check
 ```
+
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to install Cursor CLI (`curl https://cursor.com/install -fsS | bash` on macOS/Linux, or `irm 'https://cursor.com/install?win32=true' | iex` in Windows PowerShell, which installs to `%LOCALAPPDATA%\cursor-agent` and updates user `PATH` — new terminals are needed to pick up `PATH`) and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Run `cursor-agent login` in your own terminal (opens browser).
+  2. Run `cursor-agent status` to confirm login.
+  3. Or set `CURSOR_API_KEY` (bash: `export CURSOR_API_KEY=...`; PowerShell: `$env:CURSOR_API_KEY="..."`).
+  4. Re-run `--check` once signed in.
 
 ## Run via Bash Tool (`run_in_background: true`)
 
@@ -47,7 +57,7 @@ Omit `--model` to use Cursor's default model.
 
 ## Continue / Fix Round
 
-Resume the previous Cursor CLI session with `--continue` (maps to `--resume`):
+Resume the previous Cursor CLI session with `--continue` (maps to `--continue`):
 ```bash
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
   --cli cursor --mode edit --continue --cwd . \
@@ -81,6 +91,9 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 ## Quirks & Safety
 
 - Resolves `cursor-agent` first, then falls back to `agent` on PATH.
-- Prompt is passed as a positional argv argument (`-p --output-format text ... <prompt>`); `cli-runner` enforces a 28,000-char limit.
+- Always passes `--trust` so headless runs do not block on the workspace-trust prompt.
+- Prompt is passed as a positional argv argument (`-p --output-format text --trust ... <prompt>`); `cli-runner` enforces a 28,000-char limit.
+- **Windows launcher bypass:** `cursor-agent.cmd` chains through PowerShell (`cursor-agent.ps1`) to `versions/<latest>/node.exe` `index.js`. On Windows, the adapter's `resolveLauncher` hook spawns the newest `versions/<ver>/node.exe` + `index.js` directly (with `CURSOR_INVOKED_AS`), so multi-line prompts work without `cmd.exe`.
+- **Status exit-code quirk:** `cursor-agent status` prints `Not logged in` and exits `0`; `--check` captures status output and reports `auth=MISSING (status output: not logged in)`.
 - Because Cursor CLI uses `--force` for headless edits, treat `edit` carefully and never bypass scope constraints.
 - **Safety:** Never pass secrets or `.env` contents in prompts. Only use `--mode full` (or broad shell edits) when the user explicitly agrees.

@@ -19,6 +19,14 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli aider --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to run `pip install aider-install && aider-install` (or `pipx install aider-chat`) and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Set a provider key env var (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or `DEEPSEEK_API_KEY` — bash: `export OPENAI_API_KEY=...`; PowerShell: `$env:OPENAI_API_KEY="..."` or `setx`).
+  2. Or add the key to `.env` or `~/.aider.conf.yml` (Aider has no login command).
+  3. Re-run `--check` once configured.
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash
@@ -84,5 +92,8 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 ## Quirks & Safety
 
 - Reads prompt from `<out>/prompt.md` via `--message-file`, avoiding Windows argv limits.
-- Always passes `--yes-always --no-auto-commits --no-pretty --no-stream` for clean headless output and reviewable diffs.
+- Always passes `--yes-always --no-auto-commits --no-pretty --no-stream --no-gitignore --no-fancy-input --no-check-update --no-show-release-notes --analytics-disable` for clean headless output without modifying `.gitignore`.
+- Preflight blocks runs with `outcome=AUTH_REQUIRED` (no spawn) unless an auth env var, `--api-key`/`--openai-api-key`/`--anthropic-api-key` in `--extra`, an `ollama*` model, `<cwd>/.env`, `~/.aider/oauth-keys.env`, or `.aider.conf.yml` (`api-key`) is configured — never run Aider without a configured key because `--yes-always` auto-accepts a browser OAuth flow and creates an OpenRouter key.
+- Revoke any unwanted OpenRouter keys at `https://openrouter.ai/settings/keys`.
+- If Aider exits `0` with `litellm.*Error` or `OpenrouterException` in stdout/stderr, the runner flips the outcome to `FAILED` with `warn=agent_error (exit 0 but error in output)`.
 - **Safety:** Never pass `.env` or secret files via `--files` or in the prompt. Only use `--mode full` when the user explicitly agrees.

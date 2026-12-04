@@ -9,6 +9,17 @@ if (args.includes('--version')) {
   process.exit(0);
 }
 
+if (process.env.FAKE_CLI_MARKER_FILE) {
+  fs.writeFileSync(process.env.FAKE_CLI_MARKER_FILE, 'spawned\n', 'utf8');
+}
+
+if ((args[0] === 'login' && args[1] === 'status') || args[0] === 'status') {
+  if (process.env.FAKE_CLI_STATUS_OUT) console.log(process.env.FAKE_CLI_STATUS_OUT);
+  if (process.env.FAKE_CLI_STATUS_ERR) console.error(process.env.FAKE_CLI_STATUS_ERR);
+  const statusExit = Number(process.env.FAKE_CLI_STATUS_EXIT ?? '0');
+  process.exit(statusExit);
+}
+
 function getFlag(prefix, envName, fallback = null) {
   const found = args.find((a) => a.startsWith(prefix));
   if (found) return found.slice(prefix.length);
@@ -44,8 +55,11 @@ if (mode === 'hang') {
     console.log('sleep finished');
     process.exit(0);
   }, delayMs);
+} else if (mode === 'auth-error') {
+  console.error(process.env.FAKE_CLI_STDERR || 'Error: 401 Unauthorized - please log in');
+  process.exit(1);
 } else if (mode === 'fail') {
-  console.error('fake-cli simulated failure');
+  console.error(process.env.FAKE_CLI_STDERR || 'fake-cli simulated failure');
   process.exit(exitCode || 2);
 } else {
   const stdinText = await readStdin();
@@ -58,6 +72,12 @@ if (mode === 'hang') {
   console.log(`ARGS:${JSON.stringify(args)}`);
   if (stdinText) {
     console.log(`STDIN:${stdinText}`);
+  }
+  if (process.env.FAKE_CLI_STDOUT) {
+    console.log(process.env.FAKE_CLI_STDOUT);
+  }
+  if (process.env.FAKE_CLI_STDERR) {
+    console.error(process.env.FAKE_CLI_STDERR);
   }
   console.log('FAKE_DONE');
   process.exit(0);

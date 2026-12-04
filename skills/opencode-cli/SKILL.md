@@ -19,6 +19,14 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli opencode --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to run `npm i -g opencode-ai` (or `brew install anomalyco/tap/opencode`) and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Run `opencode auth login` in your own terminal, pick a provider, and paste your key into OpenCode's own prompt.
+  2. Run `opencode auth list` to confirm configured providers.
+  3. Re-run `--check` once configured.
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash
@@ -82,4 +90,6 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 
 - Prompt is passed as a positional argv argument; `cli-runner` enforces a 28,000-char limit. Keep prompts concise and point to repo files for long context.
 - `--add-dir` is not supported natively by `opencode run`; invoke with `--cwd` set to a common root when needed.
+- `"Database is not empty and has no session table"` means incompatible data from an older install in `~/.local/share/opencode/opencode.db`; back it up and move it away, or set `XDG_DATA_HOME` to a fresh directory.
+- With no provider configured, the default model may fail with missing env vars; run `opencode auth login` and pass `--model provider/model`.
 - **Safety:** Never send secrets or `.env` contents in prompts. Confirm OpenCode's tool permissions and get explicit user approval before using `--mode full`.

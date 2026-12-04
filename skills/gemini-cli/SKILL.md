@@ -20,6 +20,15 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli gemini --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to run `npm i -g @google/gemini-cli` and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Create a key at `https://aistudio.google.com/apikey` and set `GEMINI_API_KEY` (bash: `export GEMINI_API_KEY=...`; PowerShell: `$env:GEMINI_API_KEY="..."` or persist with `setx GEMINI_API_KEY "..."`).
+  2. Or run `gemini` interactively in your own terminal and pick a login method (free "Login with Google" may fail with `IneligibleTierError`).
+  3. For Vertex AI: set `GOOGLE_API_KEY` and `GOOGLE_GENAI_USE_VERTEXAI=true`.
+  4. Re-run `--check` once configured.
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash

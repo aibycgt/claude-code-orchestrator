@@ -19,6 +19,14 @@ Verify availability before delegating:
 node ~/.claude/skills/cli-runner/scripts/agent-run.mjs --cli qwen --check
 ```
 
+## If Not Installed or Not Logged In
+
+- Run `--check` first. On `NOT_INSTALLED`, tell the user to run `npm i -g @qwen-code/qwen-code` and stop — do **not** install without explicit user OK.
+- On `auth=MISSING`/`UNKNOWN` before first use, or `warn=auth_required` after a run, give the user these steps to run in their **own terminal** (Claude's shell is non-interactive; never ask for or accept API keys in chat):
+  1. Run `qwen` interactively in your own terminal and choose Qwen OAuth (opens browser).
+  2. Or set `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` (bash: `export OPENAI_API_KEY=...`; PowerShell: `$env:OPENAI_API_KEY="..."`) for an OpenAI-compatible endpoint.
+  3. Re-run `--check` once configured.
+
 ## Run via Bash Tool (`run_in_background: true`)
 
 ```bash
@@ -84,4 +92,5 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 
 - Passes `-p "Follow the instructions provided on stdin."` with the full prompt on stdin (avoids Windows argv limits and `.cmd` quoting issues).
 - Unlike Gemini CLI, uses `auto-edit` (hyphen), `--continue`, and does **not** pass `--skip-trust`.
+- `"No auth type is selected"` → run `qwen` interactively once in your terminal and pick an auth type, or set `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` and pass `--extra "--auth-type openai"`.
 - **Safety:** Never pass secrets or `.env` files in prompts. Only use `--mode full` (`yolo`) after explicit user approval.

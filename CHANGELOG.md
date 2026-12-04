@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 - 2026-12-04
+
+- **Install & auth metadata on every adapter:** Added `install` commands and `auth` (`steps`, `envVars`, optional `statusArgs`) to all 7 adapters (`codex`, `gemini`, `qwen`, `agy`, `opencode`, `aider`, `cursor`).
+- **Actionable `--check` and `NOT_INSTALLED` output:**
+  - `NOT_INSTALLED` (both `--check` and normal runs) now prints `install=` lines and a `hint=` instructing the user to install in their own terminal.
+  - `--check` when installed checks `envVars` or `statusArgs` (15s timeout) and prints `auth=OK|MISSING|UNKNOWN (<reason>)` plus `auth_step=` lines when not `OK`, exiting `0` whenever installed.
+- **Post-run auth error detection:** Added exported `detectAuthError(text)` in `agent-run.mjs`; failed or empty runs matching auth error patterns print `warn=auth_required`, `auth_step=` lines, and an interactive-login `hint=`, and record `authRequired: true` in `status.json`. Expanded `AUTH_ERROR_PATTERNS` for `"No auth type"` (Qwen) and missing `*_API_KEY`/`*_ACCOUNT_ID`/`*_GATEWAY_ID`/`*_TOKEN` env vars (OpenCode).
+- **Pre-spawn `preflight` hook & `AUTH_REQUIRED` outcome:** Adapters may export `preflight({ cwd, env, model, extraArgs, homeDir })`; returning `{ outcome: 'AUTH_REQUIRED', reason }` aborts before spawn (exit `1`), writes `status.json` with `authRequired: true`, and reports `auth=MISSING (reason)` in `--check`.
+- **Exit-0 `errorPatterns` detection:** Adapters may export `errorPatterns: RegExp[]`; matches on stdout/stderr tails flip exit-`0` `DONE` to `FAILED` with `warn=agent_error (exit 0 but error in output)`.
+- **Aider & Qwen hardening:** Added `aider` preflight guard (prevents browser OAuth flow when no key is configured), `errorPatterns` (`litellm.*Error`, `OpenrouterException`), and headless flags (`--no-gitignore --no-fancy-input --no-check-update --no-show-release-notes --analytics-disable`); added Qwen `--extra "--auth-type openai"` auth step.
+- **Cursor CLI Windows & auth fixes:**
+  - `checkAuth` now captures stdout+stderr (up to 8 KB) when `statusArgs` exits `0` and reports `auth=MISSING (status output: not logged in)` if `detectAuthError(output)` matches (handles `cursor-agent status` exiting `0` while printing `Not logged in`).
+  - Added optional `resolveLauncher(resolvedBin)` adapter hook in `spawnBin` (supporting `prefixArgs` and `env` merging, applied before `unwrapNpmShim` for runs and `--check`/status). `cursor` uses it on Windows to bypass `cursor-agent.cmd` → PowerShell and invoke `versions/<latest>/node.exe` `index.js` directly with `CURSOR_INVOKED_AS`, enabling multi-line argv prompts.
+  - Updated `cursor` flags (`--trust`, `--continue` instead of `--resume`, `--model` instead of `-m`) and added the Windows PowerShell `install` command (`irm 'https://cursor.com/install?win32=true' | iex`).
+- **Skills & docs:** Added `## If Not Installed or Not Logged In` and end-to-end quirks across `skills/*-cli/SKILL.md`, `docs/troubleshooting.md`, `docs/runner-reference.md`, `docs/cli-matrix.md`, `docs/how-it-works.md`, `docs/adding-a-cli.md`, `skills/cli-runner/SKILL.md`, and `README.md`.
+
 ## 0.1.0 - 2026-12-04
 
 Initial release.

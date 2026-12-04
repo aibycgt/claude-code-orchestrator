@@ -40,6 +40,19 @@ export default {
     return { args, stdin: opts.prompt };
   },
 
+  // Optional: override resolved launcher in spawnBin (before unwrapNpmShim), for runs and --check.
+  // resolveLauncher(resolvedBin) {
+  //   return null; // or { path, kind, prefixArgs?: string[], env?: Record<string, string> }
+  // },
+
+  // Optional: preflight check called after bin resolution, before spawn (skipped for --dry-run).
+  // preflight({ cwd, env, model, extraArgs, homeDir }) {
+  //   return null; // or { outcome: 'AUTH_REQUIRED', reason: '...' }
+  // },
+
+  // Optional: patterns checked against stdout/stderr tails when the child exits 0.
+  // errorPatterns: [/MyCliFatalError/],
+
   notes: 'Short summary of prompt delivery and CLI-specific quirks.',
 };
 ```
@@ -49,6 +62,9 @@ Return rules for `buildArgs(opts)`:
 - Return `promptFile: true` and read `path.join(opts.outDir, 'prompt.md')` for file delivery.
 - Return neither `stdin` nor `promptFile` for argv delivery (subject to the 28,000-char limit).
 - Optionally return `env: { ... }` to merge extra environment variables with `process.env`.
+- Optionally define `resolveLauncher(resolvedBin)` returning `null` or `{ path, kind, prefixArgs?: string[], env?: object }`; applied in `spawnBin` before `unwrapNpmShim` for both runs and `--check`/`status` (`prefixArgs` are prepended to `args`, and `env` is merged).
+- Optionally define `preflight({ cwd, env, model, extraArgs, homeDir })` returning `null` or `{ outcome: 'AUTH_REQUIRED', reason }` to fail fast before spawning (also surfaced by `--check` as `auth=MISSING (<reason>)`).
+- Optionally define `errorPatterns: RegExp[]` to turn an exit-`0` run whose stdout/stderr tail matches an error pattern into `FAILED` with `warn=agent_error (exit 0 but error in output)`.
 
 ## 2. Create `SKILL.md`
 

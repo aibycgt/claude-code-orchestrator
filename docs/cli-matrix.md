@@ -12,7 +12,7 @@ All flags below are derived directly from `skills/cli-runner/scripts/adapters/*.
 | `agy` | `agy` | `argv` | `-p <prompt>` | 28,000 chars |
 | `opencode` | `opencode` | `argv` | `opencode run ... <prompt>` | 28,000 chars |
 | `aider` | `aider` | `file` | `--message-file <outDir>/prompt.md` | None |
-| `cursor` | `cursor-agent`, `agent` | `argv` | `-p --output-format text ... <prompt>` | 28,000 chars |
+| `cursor` | `cursor-agent`, `agent` | `argv` | `-p --output-format text --trust ... <prompt>` | 28,000 chars |
 
 ## Mode Flags (`--mode`)
 
@@ -36,19 +36,19 @@ All flags below are derived directly from `skills/cli-runner/scripts/adapters/*.
 | `agy` | `--model <id>` | `gemini-2.5-pro`, `gemini-2.5-flash` | `--continue` | `--add-dir <dir>` | Ignored |
 | `opencode` | `-m <id>` | `anthropic/claude-sonnet-4-5`, `openai/gpt-5.3-codex` | `--continue` | Not supported | Ignored |
 | `aider` | `--model <id>` | `sonnet`, `gpt-4o`, `deepseek/deepseek-chat` | `--restore-chat-history` | Ignored | Positional file args |
-| `cursor` | `-m <id>` | `sonnet-4`, `gpt-5`, `auto` | `--resume` | Ignored | Ignored |
+| `cursor` | `--model <id>` | `sonnet-4`, `gpt-5`, `auto` | `--continue` | Ignored | Ignored |
 
 ## Auth & Environment Variables
 
-| `--cli` | Primary Auth | Env Vars (from `SKILL.md`) |
-| --- | --- | --- |
-| `codex` | `codex login` | `OPENAI_API_KEY` |
-| `gemini` | `gemini` interactive login | `GEMINI_API_KEY` (recommended) |
-| `qwen` | `qwen` interactive login | `OPENAI_API_KEY`, `DASHSCOPE_API_KEY` |
-| `agy` | `agy login` / Antigravity setup | Per Antigravity CLI docs |
-| `opencode` | `opencode auth login` | Provider env vars |
-| `aider` | Provider API key | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` |
-| `cursor` | `cursor-agent login` | `CURSOR_API_KEY` |
+| `--cli` | Login / Auth Command | Auth Env Vars (`--check` `envVars`) | Status Check (`statusArgs`) |
+| --- | --- | --- | --- |
+| `codex` | `codex login` (browser) or `codex login --with-api-key` | `OPENAI_API_KEY` | `codex login status` |
+| `gemini` | `gemini` (interactive) or API key / Vertex AI | `GEMINI_API_KEY`, `GOOGLE_API_KEY` | *(none)* |
+| `qwen` | `qwen` (interactive Qwen OAuth) or OpenAI-compatible env vars | `OPENAI_API_KEY` | *(none)* |
+| `agy` | `agy` (interactive Google sign-in) | *(none)* | *(none; `agy usage` shows quota)* |
+| `opencode` | `opencode auth login` | *(none)* | *(none; `opencode auth list` lists providers)* |
+| `aider` | *(none — API key env var, `.env`, or `~/.aider.conf.yml`)* | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` | *(none)* |
+| `cursor` | `cursor-agent login` (browser) | `CURSOR_API_KEY` | `cursor-agent status` |
 
 ## Known Quirks
 
@@ -56,8 +56,8 @@ All flags below are derived directly from `skills/cli-runner/scripts/adapters/*.
 | --- | --- |
 | `agy` | `plan` mode can read files but cannot run shell commands (auto-denied in headless mode → `warn=empty_response`). Native `.exe` on Windows; 28k argv limit. |
 | `gemini` | Free "Login with Google" may fail with `IneligibleTierError` — set `GEMINI_API_KEY` instead. Adapter passes `--skip-trust`; verify with `gemini --help` if your version differs. |
-| `qwen` | Gemini CLI fork, but uses `auto-edit` (hyphen, not underscore), `--continue`, and does **not** pass `--skip-trust`. |
-| `codex` | Always passes `--skip-git-repo-check`, `-C <cwd>`, and `--output-last-message <outDir>/last.md`. Runner prefers `last.md` over `response.md` for stdout tail. |
-| `cursor` | Searches `cursor-agent` first, then `agent`. `edit` and `full` both map to `--force`. 28k argv limit. |
-| `aider` | Always passes `--yes-always --no-auto-commits --no-pretty --no-stream`. Pass target files via `--files a,b` so Aider has exact file context. |
-| `opencode` | `edit` and `full` both map to `--agent build`; permissions follow OpenCode's user config. No `--add-dir` support; set `--cwd` to a common root. 28k argv limit. |
+| `qwen` | Gemini CLI fork, but uses `auto-edit` (hyphen, not underscore), `--continue`, and does **not** pass `--skip-trust`. If `"No auth type is selected"`, run `qwen` interactively once or set `OPENAI_API_KEY`/`OPENAI_BASE_URL`/`OPENAI_MODEL` + `--extra "--auth-type openai"`. |
+| `codex` | Always passes `--skip-git-repo-check`, `-C <cwd>`, and `--output-last-message <outDir>/last.md` (runner prefers `last.md` for tail). Reads `~/.codex/config.toml` (override with `--model` or `--extra "-c model_provider=openai"`); `503`/`Reconnecting... 5/5` is upstream provider availability. |
+| `cursor` | Searches `cursor-agent` first, then `agent`. Always passes `--trust`; `edit` and `full` both map to `--force`. On Windows, `resolveLauncher` bypasses `cursor-agent.cmd` → `.ps1` to spawn `versions/<latest>/node.exe` `index.js` directly (enables multi-line argv prompts). `cursor-agent status` exits `0` when `Not logged in` (`checkAuth` inspects stdout+stderr). 28k argv limit. |
+| `aider` | Passes `--yes-always --no-auto-commits --no-pretty --no-stream --no-gitignore --no-fancy-input --no-check-update --no-show-release-notes --analytics-disable`. Preflight returns `AUTH_REQUIRED` without a configured key (prevents browser OAuth flow; revoke unwanted keys at `https://openrouter.ai/settings/keys`); `errorPatterns` catches exit-0 `litellm.*Error` / `OpenrouterException`. Pass files via `--files a,b`. |
+| `opencode` | `edit` and `full` both map to `--agent build`. No `--add-dir` support; 28k argv limit. `"Database is not empty and has no session table"` → back up/move `~/.local/share/opencode/opencode.db` or set `XDG_DATA_HOME`. With no provider configured, run `opencode auth login` and pass `--model provider/model`. |
