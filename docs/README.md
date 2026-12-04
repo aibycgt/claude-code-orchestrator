@@ -1,5 +1,7 @@
 # Documentation
 
+- [Türkçe Kurulum Rehberi](tr/kurulum.md) — Gereksinimler, `install.mjs` seçenekleri, CLI kurulumu/kimlik doğrulaması ve doğrulama.
+
 - [Getting Started](getting-started.md) — Requirements, installation options, CLI auth setup, `--check`, and first run walkthrough.
 - [How It Works](how-it-works.md) — Architecture, sequence diagram, prompt delivery, Windows shim unwrapping, watchdog, git summary, and leak scanner.
 - [Runner Reference](runner-reference.md) — Complete `agent-run.mjs` CLI flags, outcomes, exit codes, stdout format, artifacts, and `status.json` schema.

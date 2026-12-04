@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 - 2026-12-04
+
+- **Turkish documentation:** added `README.tr.md` (full Turkish README) and `docs/tr/kurulum.md` (detailed Turkish install guide); English/Türkçe language switch in `README.md`, link in `docs/README.md`.
+- **License note:** README license section clarifies MIT terms — free for any use including commercial, no permission needed; keep the copyright notice and give credit.
+
 ## 0.3.0 - 2026-12-04
 
 - **6 new CLI skills & adapters (13 CLIs total):**

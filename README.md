@@ -1,5 +1,7 @@
 # Claude Code CLI Agent Skills
 
+**English** | [Türkçe](README.tr.md)
+
 A zero-dependency collection of **Claude Code skills** and a cross-platform Node.js watchdog runner (`cli-runner`) that let Claude Code delegate coding, review, and second-opinion tasks to external terminal AI agent CLIs headlessly.
 
 ## How It Works
@@ -160,4 +162,4 @@ node --test "skills/cli-runner/scripts/test/*.test.mjs"
 
 ## License
 
-[MIT](LICENSE) © 2026 aibycgt
+[MIT](LICENSE) © 2026 aibycgt — free for any use, including commercial, no permission needed. Just keep the copyright notice and give credit ("aibycgt" with a link to this repository).
