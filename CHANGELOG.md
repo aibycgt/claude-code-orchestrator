@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 - 2026-12-04
+
+- **6 new CLI skills & adapters (13 CLIs total):**
+  - `claude` (`claude-cli`): stdin delivery (`-p --output-format text`), `--permission-mode plan|acceptEdits` / `--dangerously-skip-permissions`, `--continue`, `--add-dir`, and strips nested-session env vars (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`).
+  - `copilot` (`copilot-cli`): argv delivery (`-p ... -s --no-color`), `--mode plan` / `--allow-tool=write` / `--allow-all`, `--continue`, `--add-dir`.
+  - `amp` (`amp-cli`): stdin delivery (`--no-color --no-ide -x`), `amp last` for `--continue`; **login preflight**: blocks the run (`AUTH_REQUIRED`) when neither `AMP_API_KEY` nor saved credentials exist, because `amp -x` would otherwise start a browser device-login flow on its own; `plan` is prompt-enforced (permissions are settings-only).
+  - `crush` (`crush-cli`): stdin delivery (`crush run --quiet --cwd`), `--normal` (prompt-enforced `plan`) / `-y` / `-yy`, `--continue`.
+  - `goose` (`goose-cli`): stdin delivery (`goose run -i - -q --output-format text`), `--resume` for `--continue`; modes via `GOOSE_MODE` env (`plan`=`chat`, no tool calls; `edit`/`full`=`auto`).
+  - `droid` (`droid-cli`): stdin delivery (`droid exec --output-format text --cwd`), default read-only `plan` / `--auto low` / `--skip-permissions-unsafe`, `FACTORY_API_KEY` auth check.
+- **Auth detection:** new pattern for "No provider(s) configured" (crush, goose); `claude auth status` used by `--check`.
+- **Runner env-var stripping:** `agent-run.mjs` now deletes keys set to `undefined`/`null` in `built.env` (case-insensitively on Windows) before spawning child processes.
+- **Docs & tests:** Updated `docs/cli-matrix.md`, `docs/getting-started.md`, `README.md`, `skills/cli-runner/SKILL.md`, and unit/runner/install tests for all 13 CLIs.
+
 ## 0.2.0 - 2026-12-04
 
 - **Install & auth metadata on every adapter:** Added `install` commands and `auth` (`steps`, `envVars`, optional `statusArgs`) to all 7 adapters (`codex`, `gemini`, `qwen`, `agy`, `opencode`, `aider`, `cursor`).

@@ -184,6 +184,136 @@ test('cursor adapter: bins order + plan/edit/full/continue/model', async () => {
   assert.ok(!full.args.includes('--resume'));
 });
 
+test('claude adapter: plan/edit/full/continue/model/addDirs + strips nested session env', async () => {
+  const claude = await loadAdapter('claude');
+  assert.equal(claude.name, 'claude');
+  assert.deepEqual(claude.bins, ['claude']);
+
+  const plan = claude.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'sonnet', addDirs: ['/extra'] });
+  assert.equal(plan.stdin, BASE_OPTS.prompt);
+  assert.deepEqual(plan.args.slice(0, 3), ['-p', '--output-format', 'text']);
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'sonnet');
+  assert.equal(plan.args[plan.args.indexOf('--add-dir') + 1], '/extra');
+  assert.equal(plan.args[plan.args.indexOf('--permission-mode') + 1], 'plan');
+  assert.equal(plan.env.CLAUDECODE, undefined);
+  assert.equal(plan.env.CLAUDE_CODE_ENTRYPOINT, undefined);
+  assert.ok('CLAUDECODE' in plan.env && 'CLAUDE_CODE_ENTRYPOINT' in plan.env);
+
+  const edit = claude.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.equal(edit.args[edit.args.indexOf('--permission-mode') + 1], 'acceptEdits');
+
+  const full = claude.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.ok(full.args.includes('--dangerously-skip-permissions'));
+  assert.ok(full.args.includes('--continue'));
+});
+
+test('copilot adapter: plan/edit/full/continue/model/addDirs (argv)', async () => {
+  const copilot = await loadAdapter('copilot');
+  assert.equal(copilot.name, 'copilot');
+  assert.deepEqual(copilot.bins, ['copilot']);
+
+  const plan = copilot.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'auto', addDirs: ['/docs'] });
+  assert.equal(plan.stdin, undefined);
+  assert.equal(plan.promptFile, undefined);
+  assert.deepEqual(plan.args.slice(0, 4), ['-p', BASE_OPTS.prompt, '-s', '--no-color']);
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'auto');
+  assert.equal(plan.args[plan.args.indexOf('--add-dir') + 1], '/docs');
+  assert.equal(plan.args[plan.args.indexOf('--mode') + 1], 'plan');
+  assert.ok(!plan.args.includes('--allow-all'));
+  assert.ok(!plan.args.includes('--allow-tool=write'));
+
+  const edit = copilot.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.ok(edit.args.includes('--allow-tool=write'));
+
+  const full = copilot.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.ok(full.args.includes('--allow-all'));
+  assert.ok(full.args.includes('--continue'));
+});
+
+test('amp adapter: plan/edit/full/continue/model (stdin)', async () => {
+  const amp = await loadAdapter('amp');
+  assert.equal(amp.name, 'amp');
+  assert.deepEqual(amp.bins, ['amp']);
+
+  const plan = amp.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'openai/gpt-6-astra' });
+  assert.equal(plan.stdin, BASE_OPTS.prompt);
+  assert.ok(plan.args.includes('--no-color'));
+  assert.ok(plan.args.includes('--no-ide'));
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'openai/gpt-6-astra');
+  assert.equal(plan.args.at(-1), '-x');
+
+  const edit = amp.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.equal(edit.stdin, BASE_OPTS.prompt);
+  assert.equal(edit.args.at(-1), '-x');
+
+  const full = amp.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.equal(full.args[0], 'last');
+  assert.equal(full.args.at(-1), '-x');
+  assert.equal(full.stdin, BASE_OPTS.prompt);
+});
+
+test('crush adapter: plan/edit/full/continue/model (stdin)', async () => {
+  const crush = await loadAdapter('crush');
+  assert.equal(crush.name, 'crush');
+  assert.deepEqual(crush.bins, ['crush']);
+
+  const plan = crush.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'anthropic/sonnet' });
+  assert.equal(plan.stdin, BASE_OPTS.prompt);
+  assert.equal(plan.args[0], 'run');
+  assert.ok(plan.args.includes('--quiet'));
+  assert.equal(plan.args[plan.args.indexOf('--cwd') + 1], BASE_OPTS.cwd);
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'anthropic/sonnet');
+  assert.ok(plan.args.includes('--normal'));
+  assert.ok(!plan.args.includes('-y') && !plan.args.includes('-yy'));
+
+  const edit = crush.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.ok(edit.args.includes('-y'));
+  assert.ok(!edit.args.includes('-yy'));
+
+  const full = crush.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.ok(full.args.includes('-yy'));
+  assert.ok(full.args.includes('--continue'));
+});
+
+test('goose adapter: plan/edit/full/continue/model (stdin)', async () => {
+  const goose = await loadAdapter('goose');
+  assert.equal(goose.name, 'goose');
+  assert.deepEqual(goose.bins, ['goose']);
+
+  const plan = goose.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'goose-demo' });
+  assert.equal(plan.stdin, BASE_OPTS.prompt);
+  assert.deepEqual(plan.args.slice(0, 6), ['run', '-i', '-', '-q', '--output-format', 'text']);
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'goose-demo');
+
+  const edit = goose.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.equal(edit.stdin, BASE_OPTS.prompt);
+
+  const full = goose.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.ok(full.args.includes('--resume'));
+  assert.equal(full.stdin, BASE_OPTS.prompt);
+});
+
+test('droid adapter: plan/edit/full/continue/model (stdin)', async () => {
+  const droid = await loadAdapter('droid');
+  assert.equal(droid.name, 'droid');
+  assert.deepEqual(droid.bins, ['droid']);
+
+  const plan = droid.buildArgs({ ...BASE_OPTS, mode: 'plan', model: 'claude-sonnet-5' });
+  assert.equal(plan.stdin, BASE_OPTS.prompt);
+  assert.deepEqual(plan.args.slice(0, 5), ['exec', '--output-format', 'text', '--cwd', BASE_OPTS.cwd]);
+  assert.equal(plan.args[plan.args.indexOf('--model') + 1], 'claude-sonnet-5');
+  assert.ok(!plan.args.includes('--auto'));
+  assert.ok(!plan.args.includes('--skip-permissions-unsafe'));
+
+  const edit = droid.buildArgs({ ...BASE_OPTS, mode: 'edit' });
+  assert.equal(edit.args[edit.args.indexOf('--auto') + 1], 'low');
+
+  const full = droid.buildArgs({ ...BASE_OPTS, mode: 'full', continue: true });
+  assert.ok(full.args.includes('--skip-permissions-unsafe'));
+  assert.ok(!full.args.includes('--auto'));
+  assert.ok(!full.args.includes('--continue') && !full.args.includes('--last'));
+});
+
 test('cursor pickLatestVersion selects highest numeric date/timestamp and ignores non-matching names', () => {
   assert.equal(
     pickLatestVersion([
@@ -292,7 +422,21 @@ test('parseArgs and splitExtraArgs', () => {
 });
 
 test('all adapters export install commands and auth metadata with non-empty steps', async () => {
-  for (const name of ['codex', 'gemini', 'qwen', 'agy', 'opencode', 'aider', 'cursor']) {
+  for (const name of [
+    'codex',
+    'gemini',
+    'qwen',
+    'agy',
+    'opencode',
+    'aider',
+    'cursor',
+    'claude',
+    'copilot',
+    'amp',
+    'crush',
+    'goose',
+    'droid',
+  ]) {
     const adapter = await loadAdapter(name);
     assert.ok(Array.isArray(adapter.install) && adapter.install.length > 0, `${name} missing install`);
     for (const cmd of adapter.install) {
@@ -325,6 +469,19 @@ test('all adapters export install commands and auth metadata with non-empty step
 
   const qwen = await loadAdapter('qwen');
   assert.ok(qwen.auth.steps.some((s) => s.includes('--auth-type openai')));
+
+  const claude = await loadAdapter('claude');
+  assert.deepEqual(claude.auth.envVars, ['ANTHROPIC_API_KEY']);
+  assert.deepEqual(claude.auth.statusArgs, ['auth', 'status']);
+
+  const amp = await loadAdapter('amp');
+  assert.deepEqual(amp.auth.envVars, ['AMP_API_KEY']);
+
+  const droid = await loadAdapter('droid');
+  assert.deepEqual(droid.auth.envVars, ['FACTORY_API_KEY']);
+
+  const goose = await loadAdapter('goose');
+  assert.ok(goose.install.some((c) => c.includes('AgenticAIFoundation.gooseCLI')));
 });
 
 test('aider preflight returns AUTH_REQUIRED when unconfigured and null for valid key sources', async (t) => {
@@ -383,4 +540,23 @@ test('aider preflight returns AUTH_REQUIRED when unconfigured and null for valid
   );
   fs.writeFileSync(path.join(cwd, '.aider.conf.yml'), 'openai-api-key: fake-key\n', 'utf8');
   assert.equal(aider.preflight({ cwd, env: {}, model: null, extraArgs: [], homeDir: fakeHome }), null);
+});
+
+test('amp preflight blocks runs without saved login or AMP_API_KEY', async () => {
+  const amp = await loadAdapter('amp');
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'amp-home-'));
+  assert.equal(amp.preflight({ env: {}, homeDir: fakeHome }).outcome, 'AUTH_REQUIRED');
+  assert.equal(amp.preflight({ env: { AMP_API_KEY: 'fake-key' }, homeDir: fakeHome }), null);
+  const dir = path.join(fakeHome, '.local', 'share', 'amp');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'secrets.json'), '{}', 'utf8');
+  assert.equal(amp.preflight({ env: {}, homeDir: fakeHome }), null);
+});
+
+test('goose sets GOOSE_MODE per mode', async () => {
+  const goose = await loadAdapter('goose');
+  const base = { prompt: 'x', cwd: '.', outDir: '.' };
+  assert.equal(goose.buildArgs({ ...base, mode: 'plan' }).env.GOOSE_MODE, 'chat');
+  assert.equal(goose.buildArgs({ ...base, mode: 'edit' }).env.GOOSE_MODE, 'auto');
+  assert.equal(goose.buildArgs({ ...base, mode: 'full' }).env.GOOSE_MODE, 'auto');
 });

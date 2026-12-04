@@ -19,7 +19,7 @@ Use `./.claude/skills/...` if installed with `--project`. Always invoke via the 
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--cli <name>` | required | Adapter: `codex`, `gemini`, `agy`, `qwen`, `opencode`, `aider`, `cursor` |
+| `--cli <name>` | required | Adapter: `codex`, `gemini`, `agy`, `qwen`, `opencode`, `aider`, `cursor`, `claude`, `copilot`, `amp`, `crush`, `goose`, `droid` |
 | `--prompt "<t>"` / `--prompt-file <f>` | required* | Prompt text or file (*not needed with `--check`) |
 | `--model <id>` | CLI default | Model override passed to the CLI |
 | `--mode plan\|edit\|full` | `edit` | `plan` read-only, `edit` auto-edit files, `full` auto-approve all |

@@ -33,6 +33,7 @@ const AUTH_ERROR_PATTERNS = [
   /IneligibleTierError/i,
   /no credentials/i,
   /token (?:has )?expired/i,
+  /no providers? (?:is )?configured/i,
   /no auth type/i,
   /configure an auth type/i,
   /\b[A-Z][A-Z0-9_]{0,40}(?:API_KEY|ACCOUNT_ID|GATEWAY_ID|TOKEN)\b[^\n]{0,80}\b(?:missing|not set|required)\b/,
@@ -802,7 +803,7 @@ function printUsage() {
   console.log(`Usage: node agent-run.mjs --cli <name> (--prompt "<text>" | --prompt-file <file>) [options]
 
 Options:
-  --cli <name>          Adapter name (codex, gemini, agy, qwen, opencode, aider, cursor)
+  --cli <name>          Adapter name (codex, gemini, agy, qwen, opencode, aider, cursor, claude, copilot, amp, crush, goose, droid)
   --prompt "<text>"     Inline prompt text
   --prompt-file <file>  Read prompt text from file
   --model <id>          Model override
@@ -940,7 +941,24 @@ export async function main(argv = process.argv.slice(2)) {
     return 1;
   }
 
-  const childEnv = built.env ? { ...process.env, ...built.env } : process.env;
+  let childEnv = process.env;
+  if (built.env) {
+    childEnv = { ...process.env };
+    for (const [k, v] of Object.entries(built.env)) {
+      if (v === undefined || v === null) {
+        if (process.platform === 'win32') {
+          const lower = k.toLowerCase();
+          for (const key of Object.keys(childEnv)) {
+            if (key.toLowerCase() === lower) delete childEnv[key];
+          }
+        } else {
+          delete childEnv[k];
+        }
+      } else {
+        childEnv[k] = v;
+      }
+    }
+  }
 
   if (typeof adapter.preflight === 'function') {
     const pre = await adapter.preflight({

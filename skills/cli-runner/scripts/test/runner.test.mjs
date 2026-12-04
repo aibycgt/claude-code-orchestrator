@@ -648,3 +648,26 @@ console.log('INVOKED_AS:' + (process.env.CURSOR_INVOKED_AS || ''));
     assert.match(resp, /INVOKED_AS:cursor-agent\.cmd/);
   }
 );
+
+test('claude adapter strips CLAUDECODE and CLAUDE_CODE_ENTRYPOINT from child env', (t) => {
+  const dir = makeTempDir('agent-run-claude-env-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const outDir = path.join(dir, 'out');
+  const res = runRunner(
+    ['--cli', 'claude', '--bin', FAKE_CLI, '--cwd', dir, '--out-dir', outDir, '--prompt', 'hello nested'],
+    {
+      env: {
+        CLAUDECODE: '1',
+        CLAUDE_CODE_ENTRYPOINT: 'cli',
+        FAKE_CLI_DUMP_ENV: 'CLAUDECODE,CLAUDE_CODE_ENTRYPOINT',
+      },
+    }
+  );
+
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const resp = fs.readFileSync(path.join(outDir, 'response.md'), 'utf8');
+  const envLine = resp.split(/\r?\n/).find((l) => l.startsWith('ENV:'));
+  assert.ok(envLine, `missing ENV line in: ${resp}`);
+  assert.deepEqual(JSON.parse(envLine.slice(4)), { CLAUDECODE: null, CLAUDE_CODE_ENTRYPOINT: null });
+});

@@ -17,6 +17,12 @@ Each supported CLI has a lightweight `SKILL.md` that teaches Claude Code when to
 | `opencode` | `opencode-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
 | `aider` | `aider-cli` | Installed and run for real: runner, auth detection verified; no successful model call without credentials |
 | `cursor` | `cursor-cli` | Installed and run for real: runner, launcher bypass and auth detection verified; no model call without login |
+| `claude` | `claude-cli` | Verified end-to-end (real model answer) |
+| `copilot` | `copilot-cli` | Verified end-to-end (real model answer) |
+| `amp` | `amp-cli` | Installed and run for real: runner, login preflight and auth detection verified; model call failed on the service side (network timeout) during testing |
+| `crush` | `crush-cli` | Installed and run for real: runner and auth detection verified; no model call without a configured provider |
+| `goose` | `goose-cli` | Installed and run for real: runner and auth detection verified; no model call without a configured provider |
+| `droid` | `droid-cli` | Installed and run for real: runner and auth detection verified; no model call without login |
 
 ## Documentation
 
@@ -34,7 +40,7 @@ Each supported CLI has a lightweight `SKILL.md` that teaches Claude Code when to
 
 ## Why
 
-- **One uniform interface** across 7 agent CLIs (`plan`, `edit`, `full`, `--continue`, `--verify`, `--check`, `--dry-run`).
+- **One uniform interface** across 13 agent CLIs (`plan`, `edit`, `full`, `--continue`, `--verify`, `--check`, `--dry-run`).
 - **Watchdog safety**: hard wall-clock timeouts (`--max-sec`), silence/stall detection (`--stall-sec`), and full process-tree termination on Windows (`taskkill /T /F`) and POSIX (process groups).
 - **Windows-safe spawning**: resolves `PATH` + `PATHEXT`, prefers stdin/file prompt delivery to avoid the ~30k argv limit, spawns `.exe` directly, and double-escapes `.cmd`/`.bat` shim arguments safely.
 - **Compact review output**: prints git diff stats (including untracked files), scans added lines and new files for accidental secret leaks without echoing values, and auto-adds `.agent-runs/` to `.git/info/exclude`.
@@ -52,6 +58,12 @@ Each supported CLI has a lightweight `SKILL.md` that teaches Claude Code when to
 | `opencode-cli` | `opencode` | argv | OpenCode CLI (`opencode run --agent plan\|build`) |
 | `aider-cli` | `aider` | file (`--message-file`) | Aider CLI (`--yes-always --no-auto-commits`, `--files`) |
 | `cursor-cli` | `cursor-agent` / `agent` | argv | Cursor Agent CLI (`-p --output-format text`) |
+| `claude-cli` | `claude` | stdin | Claude Code CLI (`claude -p --output-format text`, strips nested env) |
+| `copilot-cli` | `copilot` | argv (`-p`) | GitHub Copilot CLI (`-p ... -s --no-color`, `--allow-tool=write` / `--allow-all`) |
+| `amp-cli` | `amp` | stdin | Sourcegraph Amp CLI (`amp --no-color --no-ide -x`, `amp last`) |
+| `crush-cli` | `crush` | stdin | Charm Crush CLI (`crush run --quiet`, `--normal` / `-y` / `-yy`) |
+| `goose-cli` | `goose` | stdin (`-i -`) | Block/AAIF goose CLI (`goose run -i - -q --output-format text`, `--resume`) |
+| `droid-cli` | `droid` | stdin | Factory Droid CLI (`droid exec --output-format text`, `--auto low` / `--skip-permissions-unsafe`) |
 
 ## Install
 
@@ -125,13 +137,19 @@ node ~/.claude/skills/cli-runner/scripts/agent-run.mjs \
 | `opencode` | `--agent plan` | `--agent build` | `--agent build` | `--continue` |
 | `aider` | `--chat-mode ask` | default edit + `--yes-always --no-auto-commits` | same as `edit` | `--restore-chat-history` |
 | `cursor` | `--mode plan` | `--force` | `--force` | `--continue` |
+| `claude` | `--permission-mode plan` | `--permission-mode acceptEdits` | `--dangerously-skip-permissions` | `--continue` |
+| `copilot` | `--mode plan` | `--allow-tool=write` | `--allow-all` | `--continue` |
+| `amp` | *(prompt-enforced only)* | *(settings)* | *(settings)* | `amp last ... -x` |
+| `crush` | `--normal` *(prompt-enforced)* | `-y` | `-yy` | `--continue` |
+| `goose` | *(prompt-enforced only)* | *(settings)* | *(settings)* | `--resume` |
+| `droid` | *(default read-only)* | `--auto low` | `--skip-permissions-unsafe` | *(`--extra "-s <id>"`)* |
 
 ## Safety Notes
 
 - **Review every diff:** Inspect `changed=`, `git diff`, `leaks=`, and `verify=` after every run before committing or accepting edits.
 - **No secrets in prompts:** Never paste `.env` contents, API keys, tokens, or private keys into delegated prompts or `--files`.
 - **Gate `--mode full`:** Only use `--mode full` (unsandboxed / YOLO / skip-permissions) when the user explicitly approves it.
-- **Argv length guard:** CLIs that accept prompts only via argv (`agy`, `opencode`, `cursor`) fail fast above 28,000 characters; put large specs in a repo file and reference it.
+- **Argv length guard:** CLIs that accept prompts only via argv (`agy`, `opencode`, `cursor`, `copilot`) fail fast above 28,000 characters; put large specs in a repo file and reference it.
 - **Leak scanner:** Scans added lines and untracked files for private keys, AWS, GitHub, OpenAI, Anthropic, Google, and generic secret assignments, reporting `file:line(type)` without ever printing matched secret values.
 
 ## Development & Tests

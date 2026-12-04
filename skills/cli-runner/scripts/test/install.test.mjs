@@ -30,7 +30,7 @@ test('install.mjs --dry-run --project does not create files', (t) => {
   assert.equal(fs.existsSync(path.join(dir, '.claude', 'skills')), false);
 });
 
-test('install.mjs --list prints all 8 skills', (t) => {
+test('install.mjs --list prints all 14 skills', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-list-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -45,6 +45,12 @@ test('install.mjs --list prints all 8 skills', (t) => {
     'opencode-cli',
     'aider-cli',
     'cursor-cli',
+    'claude-cli',
+    'copilot-cli',
+    'amp-cli',
+    'crush-cli',
+    'goose-cli',
+    'droid-cli',
   ]) {
     assert.ok(res.stdout.includes(name), `expected ${name} in --list output`);
   }

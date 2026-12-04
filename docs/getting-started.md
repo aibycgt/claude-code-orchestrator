@@ -42,6 +42,12 @@ Install only the CLIs you plan to delegate to. Flags and model IDs below come fr
 | `opencode` | `npm i -g opencode-ai` (or `brew install anomalyco/tap/opencode`) | `opencode auth login` or provider env vars |
 | `aider` | `pip install aider-install && aider-install` (or `pipx install aider-chat`) | Provider key, e.g. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` |
 | `cursor` | `curl https://cursor.com/install -fsS \| bash` (see Cursor docs for Windows) | `cursor-agent login` or `CURSOR_API_KEY` |
+| `claude` | `npm i -g @anthropic-ai/claude-code` | `claude auth` / `claude` interactive login or `ANTHROPIC_API_KEY` |
+| `copilot` | `npm i -g @github/copilot` | `copilot login` (see `copilot help environment` for env vars) |
+| `amp` | `npm i -g @sourcegraph/amp` | `amp login` or `AMP_API_KEY` |
+| `crush` | `npm i -g @charmland/crush` | `crush login` or provider config (`crush dirs`) |
+| `goose` | `winget install AgenticAIFoundation.gooseCLI` (Windows — NOT `Pressly.Goose`); macOS/Linux: `brew install block-goose-cli` or `curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh \| CONFIGURE=false bash` | `goose configure` (verify with `goose doctor`) |
+| `droid` | `curl -fsSL https://app.factory.ai/cli \| sh` (macOS/Linux); `irm https://app.factory.ai/cli/windows \| iex` (Windows PowerShell) | `FACTORY_API_KEY` or `droid` interactive login (`droid doctor`) |
 
 ## Verify Availability with `--check`
 
